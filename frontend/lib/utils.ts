@@ -8,7 +8,58 @@ export function cn(...inputs: ClassValue[]) {
 
 // ─── API Client ────────────────────────────────────────────────────────────
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "/api/v1").replace(/\/+$/, "");
+
+async function extractApiError(res: Response, fallback: string): Promise<string> {
+  try {
+    const body: unknown = await res.json();
+    if (body && typeof body === "object" && "detail" in body) {
+      const detail = (body as { detail?: unknown }).detail;
+      if (typeof detail === "string" && detail.trim()) {
+        return detail;
+      }
+      if (Array.isArray(detail) && detail.length > 0) {
+        const messages = detail
+          .map((item) => {
+            if (typeof item === "string") return item;
+            if (item && typeof item === "object") {
+              const msg = (item as { msg?: unknown; message?: unknown }).msg ?? (item as { message?: unknown }).message;
+              return typeof msg === "string" ? msg : "";
+            }
+            return "";
+          })
+          .filter(Boolean);
+        if (messages.length > 0) {
+          return messages.join("; ");
+        }
+      }
+    }
+  } catch {
+    // Abaikan parse error bila body bukan JSON
+  }
+  return fallback;
+}
+
+function formatNetworkError(err: unknown, fallback: string): string {
+  if (err instanceof TypeError) {
+    const msg = err.message.toLowerCase();
+    if (
+      msg.includes("load failed") ||
+      msg.includes("failed to fetch") ||
+      msg.includes("network")
+    ) {
+      return "Tidak dapat terhubung ke server API. Periksa koneksi internet atau konfigurasi server.";
+    }
+  }
+  if (err instanceof Error && err.message) {
+    const lower = err.message.toLowerCase();
+    if (lower === "load failed" || lower === "failed to fetch") {
+      return "Tidak dapat terhubung ke server API. Periksa koneksi internet atau konfigurasi server.";
+    }
+    return err.message;
+  }
+  return fallback;
+}
 
 export interface AntropometriInput {
   nama_anak?: string;
@@ -97,22 +148,25 @@ export async function simpanBalitaDanPenimbangan(data: SimpanPayload) {
     ...data,
     penimbangan: {
       ...data.penimbangan,
-      input_mode: "form",
+      input_mode: data.penimbangan.input_mode || "form",
     },
   };
 
-  const res = await fetch(`${API_BASE}/records/simpan`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(safeData),
-  });
+  try {
+    const res = await fetch(`${API_BASE}/records/simpan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(safeData),
+    });
 
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail ?? `HTTP ${res.status}`);
+    if (!res.ok) {
+      throw new Error(await extractApiError(res, `HTTP ${res.status}`));
+    }
+
+    return await res.json();
+  } catch (err: unknown) {
+    throw new Error(formatNetworkError(err, "Gagal menyimpan ke database"));
   }
-
-  return res.json();
 }
 
 import type { BalitaItem, PenimbanganRecord } from "@/components/balita/RiwayatData";
@@ -262,28 +316,31 @@ export async function hapusBalitaDariDb(balitaId: string): Promise<{ sukses: boo
       method: "DELETE",
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      return { sukses: false, pesan: err.detail ?? `HTTP ${res.status}` };
+      return { sukses: false, pesan: await extractApiError(res, `HTTP ${res.status}`) };
     }
     const data = await res.json().catch(() => ({}));
     return { sukses: true, pesan: data.message || "Data balita berhasil dihapus." };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Gagal menghubungi server";
-    return { sukses: false, pesan: message };
+    return { sukses: false, pesan: formatNetworkError(err, "Gagal menghubungi server") };
   }
 }
 
 export async function unduhExcelEppgbm(payload: Record<string, unknown>): Promise<Blob> {
-  const res = await fetch(`${API_BASE}/laporan/export-excel`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Gagal mengunduh file Excel (Status ${res.status})`);
+  try {
+    const res = await fetch(`${API_BASE}/laporan/export-excel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      throw new Error(
+        await extractApiError(res, `Gagal mengunduh file Excel (Status ${res.status})`)
+      );
+    }
+    return await res.blob();
+  } catch (err: unknown) {
+    throw new Error(formatNetworkError(err, "Gagal menghubungi server untuk ekspor Excel"));
   }
-  return await res.blob();
 }
 
 export interface UpdateBalitaPayload {
@@ -310,26 +367,27 @@ export async function updateBalitaDiDb(
       body: JSON.stringify(data),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      return { sukses: false, pesan: err.detail ?? `HTTP ${res.status}` };
+      return { sukses: false, pesan: await extractApiError(res, `HTTP ${res.status}`) };
     }
     const result = await res.json();
     return { sukses: true, data: result };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Gagal menghubungi server";
-    return { sukses: false, pesan: message };
+    return { sukses: false, pesan: formatNetworkError(err, "Gagal menghubungi server") };
   }
 }
 
 export async function resetSemuaBalitaDiDb() {
-  const res = await fetch(`${API_BASE}/records/reset`, {
-    method: "DELETE",
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail ?? `HTTP ${res.status}`);
+  try {
+    const res = await fetch(`${API_BASE}/records/reset`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      throw new Error(await extractApiError(res, `HTTP ${res.status}`));
+    }
+    return await res.json();
+  } catch (err: unknown) {
+    throw new Error(formatNetworkError(err, "Gagal mereset data balita"));
   }
-  return res.json();
 }
 
 // ─── Posyandu API Client ───────────────────────────────────────────────────
@@ -390,16 +448,19 @@ export async function tambahPosyandu(data: {
   kabupaten?: string;
   provinsi?: string;
 }): Promise<PosyanduItem> {
-  const res = await fetch(`${API_BASE}/records/posyandu`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail ?? `HTTP ${res.status}`);
+  try {
+    const res = await fetch(`${API_BASE}/records/posyandu`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      throw new Error(await extractApiError(res, `HTTP ${res.status}`));
+    }
+    return await res.json();
+  } catch (err: unknown) {
+    throw new Error(formatNetworkError(err, "Gagal menambah posyandu"));
   }
-  return await res.json();
 }
 
 export async function updatePosyandu(
@@ -412,27 +473,33 @@ export async function updatePosyandu(
     provinsi?: string;
   }
 ): Promise<PosyanduItem> {
-  const res = await fetch(`${API_BASE}/records/posyandu/${posyanduId}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail ?? `HTTP ${res.status}`);
+  try {
+    const res = await fetch(`${API_BASE}/records/posyandu/${posyanduId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      throw new Error(await extractApiError(res, `HTTP ${res.status}`));
+    }
+    return await res.json();
+  } catch (err: unknown) {
+    throw new Error(formatNetworkError(err, "Gagal memperbarui posyandu"));
   }
-  return await res.json();
 }
 
 export async function hapusPosyandu(posyanduId: string): Promise<boolean> {
-  const res = await fetch(`${API_BASE}/records/posyandu/${posyanduId}`, {
-    method: "DELETE",
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail ?? `HTTP ${res.status}`);
+  try {
+    const res = await fetch(`${API_BASE}/records/posyandu/${posyanduId}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      throw new Error(await extractApiError(res, `HTTP ${res.status}`));
+    }
+    return true;
+  } catch (err: unknown) {
+    throw new Error(formatNetworkError(err, "Gagal menghapus posyandu"));
   }
-  return true;
 }
 
 // ─── Status Helpers ────────────────────────────────────────────────────────

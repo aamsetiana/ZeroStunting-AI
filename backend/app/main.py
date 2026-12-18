@@ -13,7 +13,7 @@ from app.api.ocr import router as ocr_router
 from app.api.records import router as records_router
 from app.api.advisory import router as advisory_router
 from app.api.laporan import router as laporan_router
-from app.core.database import engine, Base
+from app.core.database import engine, Base, settings
 from app.models import database  # noqa: F401 — pastikan semua models ter-register
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -61,13 +61,21 @@ app = FastAPI(
 # CORS — izinkan frontend Next.js di localhost:3000 dan Vercel
 # ─────────────────────────────────────────────────────────────────────────────
 
+_DEFAULT_ORIGINS = [
+    "http://localhost:3000",
+    "http://localhost:3001",
+]
+_env_origins = [
+    o.strip()
+    for o in (settings.cors_origins or "").split(",")
+    if o.strip() and "*" not in o
+]
+_allow_origins = list(dict.fromkeys(_DEFAULT_ORIGINS + _env_origins))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:3001",
-        "https://*.vercel.app",
-    ],
+    allow_origins=_allow_origins,
+    allow_origin_regex=r"^https://.*\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

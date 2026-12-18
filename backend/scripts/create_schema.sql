@@ -81,16 +81,21 @@ CREATE TABLE IF NOT EXISTS penimbangan (
     -- Pengukuran fisik
     berat_kg          NUMERIC(5,2) NOT NULL CHECK (berat_kg  BETWEEN 1.5 AND 35.0),
     tinggi_cm         NUMERIC(5,1) NOT NULL CHECK (tinggi_cm BETWEEN 40.0 AND 130.0),
+    lingkar_kepala_cm NUMERIC(5,2),
+    lingkar_lengan_cm NUMERIC(5,2),
 
     -- Hasil kalkulasi WHO Z-score (LMS method)
     zscore_bbu        NUMERIC(5,2),   -- BB/U  : Berat Badan per Umur
     zscore_pbu        NUMERIC(5,2),   -- PB/U  : Panjang/Tinggi per Umur
     zscore_bbpb       NUMERIC(5,2),   -- BB/PB : Berat Badan per Panjang Badan
+    zscore_lku        NUMERIC(5,2),   -- LK/U  : Lingkar Kepala per Umur
 
     -- Status gizi final
     status_gizi       VARCHAR(50) CHECK (
         status_gizi IN ('normal', 'kurang', 'buruk', 'stunting', 'wasting', 'obesitas')
     ),
+    status_lingkar_kepala VARCHAR(50),
+    status_lingkar_lengan VARCHAR(50),
 
     -- Metadata input
     input_mode        VARCHAR(20) DEFAULT 'form' CHECK (input_mode IN ('ocr', 'form')),
@@ -99,6 +104,13 @@ CREATE TABLE IF NOT EXISTS penimbangan (
 
     created_at        TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Migrasi idempoten jika tabel penimbangan sudah terlanjur dibuat tanpa kolom tambahan
+ALTER TABLE penimbangan ADD COLUMN IF NOT EXISTS lingkar_kepala_cm NUMERIC(5,2);
+ALTER TABLE penimbangan ADD COLUMN IF NOT EXISTS lingkar_lengan_cm NUMERIC(5,2);
+ALTER TABLE penimbangan ADD COLUMN IF NOT EXISTS zscore_lku NUMERIC(5,2);
+ALTER TABLE penimbangan ADD COLUMN IF NOT EXISTS status_lingkar_kepala VARCHAR(50);
+ALTER TABLE penimbangan ADD COLUMN IF NOT EXISTS status_lingkar_lengan VARCHAR(50);
 
 COMMENT ON TABLE  penimbangan                 IS 'Data sesi penimbangan bulanan balita';
 COMMENT ON COLUMN penimbangan.zscore_bbu      IS 'Z-score Berat Badan per Umur (WHO)';

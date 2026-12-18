@@ -1,5 +1,5 @@
 // Ananta — Service Worker for Offline PWA Support
-const CACHE_NAME = 'ananta-cache-v1';
+const CACHE_NAME = 'ananta-cache-v2';
 const OFFLINE_URLS = [
   '/',
   '/login',
@@ -34,6 +34,9 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+
+  const url = new URL(event.request.url);
+  if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
     fetch(event.request)

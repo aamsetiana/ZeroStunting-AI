@@ -56,8 +56,12 @@ def simpan_balita_dan_penimbangan(
     payload: SimpanBalitaPenimbanganRequest,
     db: Session = Depends(get_db),
 ):
-    # 1. Pastikan posyandu tersedia
+    # 1. Pastikan posyandu tersedia dan valid di database
     posyandu_id = payload.balita.posyandu_id
+    if posyandu_id:
+        existing_posyandu = db.query(Posyandu).filter(Posyandu.id == posyandu_id).first()
+        if not existing_posyandu:
+            posyandu_id = None
     if not posyandu_id:
         default_posyandu = _get_default_posyandu(db)
         posyandu_id = default_posyandu.id

@@ -20,7 +20,7 @@ export const balitaFormSchema = z.object({
     .max(60, "Umur maksimal 60 bulan (5 tahun)"),
   berat_kg: z
     .number({ message: "Berat badan wajib diisi angka" })
-    .min(1.0, "Berat badan minimal 1.0 kg")
+    .min(1.5, "Berat badan minimal 1.5 kg")
     .max(35.0, "Berat badan maksimal 35.0 kg"),
   tinggi_cm: z
     .number({ message: "Panjang/tinggi badan wajib diisi angka" })

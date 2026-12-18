@@ -689,6 +689,8 @@ function ResultPanel({
 // INPUT FORM PAGE (Clean, Warm, Validasi Langsung)
 // ÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇ
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function InputDataPage({
   activePosyandu,
   balitaList = [],
@@ -725,7 +727,7 @@ function InputDataPage({
     const now = new Date();
     const months = lastSubmitted.umur_bulan;
     const estDate = new Date(now.getFullYear(), now.getMonth() - months, 15);
-    const tanggalLahirStr = existing?.tanggalLahir || estDate.toISOString().split("T")[0];
+    const tanggalLahirStr = lastSubmitted.tanggal_lahir || existing?.tanggalLahir || estDate.toISOString().split("T")[0];
     const todayStr = lastSubmitted.tanggal_timbang || now.toISOString().split("T")[0];
 
     const isStunting = result.pbu?.status === "stunting" || result.bbpb?.status === "gizi_buruk";
@@ -822,13 +824,22 @@ function InputDataPage({
       const months = lastSubmitted.umur_bulan;
       const existing = allBalitaList.find((b) => b.id === lastSubmitted.balita_id);
       const estDate = new Date(now.getFullYear(), now.getMonth() - months, 15);
-      const tanggalLahirStr = existing?.tanggalLahir || estDate.toISOString().split("T")[0];
+      const tanggalLahirStr = lastSubmitted.tanggal_lahir || existing?.tanggalLahir || estDate.toISOString().split("T")[0];
       const todayStr = lastSubmitted.tanggal_timbang || now.toISOString().split("T")[0];
 
+      const validBalitaId =
+        lastSubmitted.balita_id && UUID_REGEX.test(lastSubmitted.balita_id)
+          ? lastSubmitted.balita_id
+          : undefined;
+      const validPosyanduId =
+        activePosyandu?.id && UUID_REGEX.test(activePosyandu.id)
+          ? activePosyandu.id
+          : undefined;
+
       await simpanBalitaDanPenimbangan({
-        balita_id: lastSubmitted.balita_id,
+        balita_id: validBalitaId,
         balita: {
-          posyandu_id: activePosyandu?.id,
+          posyandu_id: validPosyanduId,
           nama: lastSubmitted.nama_anak.trim(),
           tanggal_lahir: tanggalLahirStr,
           jenis_kelamin: lastSubmitted.jenis_kelamin,
