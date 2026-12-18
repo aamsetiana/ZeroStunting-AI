@@ -4,6 +4,7 @@ import { useState, useMemo, useSyncExternalStore } from "react";
 import {
   TrendingDown,
   Users,
+  ChevronLeft,
   ChevronRight,
   MapPin,
   CheckCircle2,
@@ -13,13 +14,98 @@ import {
   Plus,
   Sparkles,
   ArrowRight,
-  ShieldCheck,
-  Stethoscope,
-  HeartHandshake,
 } from "lucide-react";
 
 import { type BalitaItem } from "@/components/balita/RiwayatData";
 import { type PosyanduItem } from "@/lib/utils";
+
+const PERHATIAN_PAGE_SIZE = 5;
+const WILAYAH_PAGE_SIZE = 5;
+
+function CompactPaginationFooter({
+  page,
+  totalPages,
+  totalItems,
+  pageSize,
+  unitLabel,
+  onPageChange,
+}: {
+  page: number;
+  totalPages: number;
+  totalItems: number;
+  pageSize: number;
+  unitLabel: string;
+  onPageChange: (nextPage: number) => void;
+}) {
+  if (totalItems <= pageSize) return null;
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(page * pageSize, totalItems);
+  const canPrev = page > 1;
+  const canNext = page < totalPages;
+
+  const btnStyle = (enabled: boolean): React.CSSProperties => ({
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+    border: "1px solid #E2E8F0",
+    background: enabled ? "#FFFFFF" : "#F8FAFC",
+    color: enabled ? "#0F172A" : "#CBD5E1",
+    cursor: enabled ? "pointer" : "not-allowed",
+  });
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 10,
+        marginTop: 12,
+        paddingTop: 10,
+        borderTop: "1px solid #F1F5F9",
+        flexWrap: "wrap",
+      }}
+    >
+      <span style={{ fontSize: 11.5, color: "#64748B", fontWeight: 600 }}>
+        Menampilkan {start}–{end} dari {totalItems} {unitLabel}
+      </span>
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <button
+          type="button"
+          onClick={() => canPrev && onPageChange(page - 1)}
+          disabled={!canPrev}
+          aria-label="Halaman sebelumnya"
+          style={btnStyle(canPrev)}
+        >
+          <ChevronLeft size={14} />
+        </button>
+        <span
+          style={{
+            fontSize: 11.5,
+            fontWeight: 700,
+            color: "#334155",
+            minWidth: 42,
+            textAlign: "center",
+          }}
+        >
+          {page} / {totalPages}
+        </span>
+        <button
+          type="button"
+          onClick={() => canNext && onPageChange(page + 1)}
+          disabled={!canNext}
+          aria-label="Halaman berikutnya"
+          style={btnStyle(canNext)}
+        >
+          <ChevronRight size={14} />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 interface DashboardOverviewProps {
   balitaList?: BalitaItem[];
@@ -36,7 +122,7 @@ export function DashboardOverview({
   onNavigate,
   onBukaGrafikBalita,
 }: DashboardOverviewProps) {
-  const list = balitaList ?? [];
+  const list = useMemo(() => balitaList ?? [], [balitaList]);
   const totalBalita = list.length;
   const totalDitimbang = list.filter((b) => b.riwayat && b.riwayat.length > 0).length;
   const totalNormal = list.filter((b) => b.statusGizi === "normal").length;
@@ -51,9 +137,29 @@ export function DashboardOverview({
     totalDitimbang > 0 ? ((totalNormal / totalDitimbang) * 100).toFixed(1) : "0.0";
   const persenWaspada =
     totalDitimbang > 0 ? ((totalWaspada / totalDitimbang) * 100).toFixed(1) : "0.0";
-  const balitaPerhatianList = list.filter((b) => b.statusGizi !== "normal");
+  const balitaPerhatianList = useMemo(() => {
+    const priorityRank: Record<string, number> = { rujukan: 0, waspada: 1 };
+    return list
+      .filter((b) => b.statusGizi !== "normal")
+      .sort(
+        (a, b) =>
+          (priorityRank[a.statusGizi] ?? 2) - (priorityRank[b.statusGizi] ?? 2)
+      );
+  }, [list]);
 
   const [hoveredSlice, setHoveredSlice] = useState<number | null>(null);
+  const [perhatianPage, setPerhatianPage] = useState(1);
+  const [wilayahPage, setWilayahPage] = useState(1);
+
+  const totalPerhatianPages = Math.max(
+    1,
+    Math.ceil(balitaPerhatianList.length / PERHATIAN_PAGE_SIZE)
+  );
+  const safePerhatianPage = Math.min(perhatianPage, totalPerhatianPages);
+  const paginatedPerhatian = balitaPerhatianList.slice(
+    (safePerhatianPage - 1) * PERHATIAN_PAGE_SIZE,
+    safePerhatianPage * PERHATIAN_PAGE_SIZE
+  );
 
   // Waktu bulan saat ini yang stabil dan reaktif
   const currentMonthName = useSyncExternalStore(
@@ -149,38 +255,55 @@ export function DashboardOverview({
     });
   }, [list]);
 
-  // 3. TREN PENIMBANGAN BULANAN
+  // 3. TREN PENIMBANGAN BULANAN (URUT TERBARU & DIBATASI 6 BULAN TERAKHIR)
   const trenBulanan = useMemo(() => {
-    const monthCounts: Record<string, { ditimbang: number; stunting: number }> = {};
+    const monthCounts: Record<
+      string,
+      { label: string; ditimbang: number; stunting: number }
+    > = {};
 
     list.forEach((b) => {
       (b.riwayat || []).forEach((r) => {
         if (!r.tanggal) return;
         const d = new Date(r.tanggal);
         if (isNaN(d.getTime())) return;
-        const key = d.toLocaleDateString("id-ID", { month: "short", year: "2-digit" });
-        if (!monthCounts[key]) {
-          monthCounts[key] = { ditimbang: 0, stunting: 0 };
+        const sortKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        const label = d.toLocaleDateString("id-ID", { month: "short", year: "2-digit" });
+        if (!monthCounts[sortKey]) {
+          monthCounts[sortKey] = { label, ditimbang: 0, stunting: 0 };
         }
-        monthCounts[key].ditimbang += 1;
+        monthCounts[sortKey].ditimbang += 1;
         if (
           r.statusPbu === "pendek" ||
           r.statusPbu === "sangat_pendek" ||
           r.statusBbpb === "sangat_kurus"
         ) {
-          monthCounts[key].stunting += 1;
+          monthCounts[sortKey].stunting += 1;
         }
       });
     });
 
-    return Object.entries(monthCounts).map(([bulan, stat]) => ({
-      bulan,
-      ditimbang: stat.ditimbang,
-      stunting: stat.stunting,
-      prevalensi:
-        stat.ditimbang > 0 ? Number(((stat.stunting / stat.ditimbang) * 100).toFixed(1)) : 0,
-    }));
+    return Object.entries(monthCounts)
+      .sort(([a], [b]) => b.localeCompare(a))
+      .slice(0, 6)
+      .map(([, stat]) => ({
+        bulan: stat.label,
+        ditimbang: stat.ditimbang,
+        stunting: stat.stunting,
+        prevalensi:
+          stat.ditimbang > 0 ? Number(((stat.stunting / stat.ditimbang) * 100).toFixed(1)) : 0,
+      }));
   }, [list]);
+
+  const totalWilayahPages = Math.max(
+    1,
+    Math.ceil(sebaranWilayah.length / WILAYAH_PAGE_SIZE)
+  );
+  const safeWilayahPage = Math.min(wilayahPage, totalWilayahPages);
+  const paginatedWilayah = sebaranWilayah.slice(
+    (safeWilayahPage - 1) * WILAYAH_PAGE_SIZE,
+    safeWilayahPage * WILAYAH_PAGE_SIZE
+  );
 
   const activePosyanduName = activePosyandu?.nama || posyanduList[0]?.nama || "Posyandu";
   const activeDesaName = activePosyandu?.desa || posyanduList[0]?.desa || "Wilayah Kerja";
@@ -924,6 +1047,7 @@ export function DashboardOverview({
           display: "grid",
           gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))",
           gap: 16,
+          alignItems: "start",
         }}
       >
         {/* Kolom A: Sebaran Wilayah / Dusun */}
@@ -992,7 +1116,7 @@ export function DashboardOverview({
                 </div>
               </div>
             ) : (
-              sebaranWilayah.map((w) => (
+              paginatedWilayah.map((w) => (
                 <div
                   key={w.nama}
                   style={{
@@ -1054,6 +1178,15 @@ export function DashboardOverview({
               ))
             )}
           </div>
+
+          <CompactPaginationFooter
+            page={safeWilayahPage}
+            totalPages={totalWilayahPages}
+            totalItems={sebaranWilayah.length}
+            pageSize={WILAYAH_PAGE_SIZE}
+            unitLabel="wilayah"
+            onPageChange={setWilayahPage}
+          />
         </div>
 
         {/* Kolom B: Balita Butuh Perhatian Khusus */}
@@ -1075,8 +1208,24 @@ export function DashboardOverview({
             }}
           >
             <div>
-              <div style={{ fontSize: 14.5, fontWeight: 800, color: "#0F172A" }}>
-                Balita Perlu Perhatian Medis
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 14.5, fontWeight: 800, color: "#0F172A" }}>
+                  Balita Perlu Perhatian Medis
+                </span>
+                {balitaPerhatianList.length > 0 && (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: "#B91C1C",
+                      background: "#FEE2E2",
+                      padding: "2px 8px",
+                      borderRadius: 12,
+                    }}
+                  >
+                    {balitaPerhatianList.length} anak
+                  </span>
+                )}
               </div>
               <div style={{ fontSize: 12, color: "#64748B" }}>
                 Kategori gizi kurang & prioritas rujukan bidan
@@ -1124,7 +1273,7 @@ export function DashboardOverview({
                 </div>
               </div>
             ) : (
-              balitaPerhatianList.map((b) => (
+              paginatedPerhatian.map((b) => (
                 <div
                   key={b.id}
                   style={{
@@ -1205,6 +1354,15 @@ export function DashboardOverview({
               ))
             )}
           </div>
+
+          <CompactPaginationFooter
+            page={safePerhatianPage}
+            totalPages={totalPerhatianPages}
+            totalItems={balitaPerhatianList.length}
+            pageSize={PERHATIAN_PAGE_SIZE}
+            unitLabel="balita"
+            onPageChange={setPerhatianPage}
+          />
         </div>
       </div>
     </div>
